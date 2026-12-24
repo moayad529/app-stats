@@ -16,6 +16,14 @@ export async function updateApple(env, L, today) {
   let pk;
   try { pk = createPrivateKey(env.APPLE_PRIVATE_KEY.replace(/\\n/g, '\n').trim()); }
   catch { throw new SafeError('APPLE_PRIVATE_KEY غير صالح: انسخ محتوى ملف ‎.p8 كاملًا مع سطري BEGIN وEND.'); }
+  // فحص شكل القيم قبل الاتصال (بدون طباعة أي قيمة)
+  {
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(iss.trim()))
+      throw new SafeError(`APPLE_ISSUER_ID شكله غير صحيح${/^[A-Z0-9]{10}$/.test(iss.trim()) ? ' (يبدو أنه Key ID)' : ''}: لازم يكون 36 خانة مفصولة بشرطات.`);
+    if (!/^[A-Z0-9]{10}$/.test(kid.trim()))
+      throw new SafeError(`APPLE_KEY_ID شكله غير صحيح${/-/.test(kid) ? ' (يبدو أنه Issuer ID)' : ''}: لازم يكون 10 خانات من حروف كبيرة وأرقام، والموجود ${kid.trim().length}.`);
+    if (pk.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw new SafeError('APPLE_PRIVATE_KEY ليس مفتاح App Store Connect.');
+  }
   let tok, at = 0;
   const auth = () => {
     if (Date.now() - at > 6e5) {
@@ -34,7 +42,7 @@ export async function updateApple(env, L, today) {
       const res = await request(`${BASE}/v1/salesReports?${q}`, { headers: { ...auth(), Accept: 'application/a-gzip, application/json' } });
       if (res.ok) return parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString());
       const e = (await res.json().catch(() => ({}))).errors?.[0] || {}, d = `${e.title || ''} ${e.detail || ''}`;
-      if (res.status === 401) throw new SafeError('Apple رفضت المفتاح (401): راجع APPLE_KEY_ID و APPLE_ISSUER_ID و APPLE_PRIVATE_KEY.');
+      if (res.status === 401) throw new SafeError('Apple رفضت المفتاح (401): شكل القيم سليم لكنها غير متطابقة. تأكد أن ملف ‎.p8 هو ملف نفس الـ Key ID، وأن المفتاح من Team Keys وحالته Active.');
       if (res.status === 403) throw new SafeError('Apple منعت الوصول (403): دور المفتاح لازم يكون Sales أو Finance أو Admin، وتأكد من قبول الاتفاقيات الجديدة.');
       if (/vendor/i.test(d)) throw new SafeError('رقم المورّد APPLE_VENDOR_NUMBER غير صحيح.');
       const v = /version/i.test(d) && d.match(/\b1_\d+\b/g)?.pop();

@@ -53,7 +53,7 @@ await new Promise(r => srv.once('listening', r));
 const B = `http://127.0.0.1:${srv.address().port}`, dir = mkdtempSync(join(tmpdir(), 'as-')), PASS = 'test-password-123';
 cpSync('scripts', join(dir, 'scripts'), { recursive: true }); cpSync('site', join(dir, 'site'), { recursive: true });
 const base = { PATH: process.env.PATH, TODAY: '2026-12-24', FAST_RETRY: '1', APPLE_BASE: B, ITUNES_BASE: B, GOOGLE_BASE: B, GOOGLE_TOKEN: B + '/token', FX_URLS: B + '/fx', DASHBOARD_PASSWORD: PASS,
-  APPLE_ISSUER_ID: 'i', APPLE_KEY_ID: 'k', APPLE_VENDOR_NUMBER: '8', APPLE_PRIVATE_KEY: pem(ec.privateKey), GOOGLE_BUCKET: 'gs://pubsite_prod_rev_1/stats/', GOOGLE_SERVICE_ACCOUNT: JSON.stringify({ client_email: 'secret@x', private_key: pem(rsa.privateKey) }) };
+  APPLE_ISSUER_ID: '00000000-1111-2222-3333-444444444444', APPLE_KEY_ID: 'ABCDE12345', APPLE_VENDOR_NUMBER: '8', APPLE_PRIVATE_KEY: pem(ec.privateKey), GOOGLE_BUCKET: 'gs://pubsite_prod_rev_1/stats/', GOOGLE_SERVICE_ACCOUNT: JSON.stringify({ client_email: 'secret@x', private_key: pem(rsa.privateKey) }) };
 const run = env => new Promise(r => { let o = ''; const p = spawn('node', ['scripts/update.mjs'], { cwd: dir, env: { ...base, ...env } }); p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d); p.on('close', code => r({ code, o })); });
 const read = async (p = PASS) => (await open(readFileSync(join(dir, 'site/data.enc'), 'utf8'), p)).data;
 const tot = (d, st, i, pre = '') => +d.rows.filter(r => r[2] === st && r[0].startsWith(pre)).reduce((a, r) => a + r[i], 0).toFixed(2);
@@ -70,6 +70,7 @@ next(); hits = 0; R = await run(); assert(hits < 25, 'لا يعيد جلب ال�
 next(); R = await run({ DASHBOARD_PASSWORD: 'another-password-9' }); assert.equal(R.code, 1); assert.match(R.o, /DASHBOARD_PASSWORD_OLD/);
 R = await run({ DASHBOARD_PASSWORD: 'another-password-9', DASHBOARD_PASSWORD_OLD: PASS }); assert.equal(R.code, 0); assert.deepEqual((await read('another-password-9')).rows, d.rows);
 appleDown = true; R = await run(); assert.equal(R.code, 0); assert(existsSync(join(dir, 'out/failed'))); d = await read(); assert.equal(d.status.a.s, 'error'); assert.equal(tot(d, 0, 4, '2025'), 5000, 'تعطل متجر لا يحذف بياناته');
+R = await run({ APPLE_KEY_ID: '00000000-1111-2222-3333-444444444444' }); assert.match(R.o, /يبدو أنه Issuer ID/);
 R = await run({ DASHBOARD_PASSWORD: '123456' }); assert.equal(R.code, 1);
 if (process.env.KEEP) { appleDown = false; await run(); cpSync(join(dir, 'site'), process.env.KEEP, { recursive: true }); }
 console.log('كل الاختبارات نجحت'); srv.close();
