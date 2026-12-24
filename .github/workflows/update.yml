@@ -1,0 +1,65 @@
+name: تحديث الإحصائيات
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * *'    # 6:23 صباحًا بتوقيت السعودية
+    - cron: '23 16 * * *'   # 7:23 مساءً بتوقيت السعودية
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  actions: write
+concurrency:
+  group: update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: استرجاع الأرشيف المشفّر
+        run: |
+          code=0; git ls-remote --exit-code --heads origin data >/dev/null || code=$?
+          if [ "$code" = 0 ]; then git fetch --depth=1 origin data && git show FETCH_HEAD:ledger.enc > ledger.enc
+          elif [ "$code" = 2 ]; then echo "أول تشغيل"
+          else exit "$code"; fi
+      - name: جلب البيانات وتشفيرها
+        run: node scripts/update.mjs
+        env:
+          DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+          DASHBOARD_PASSWORD_OLD: ${{ secrets.DASHBOARD_PASSWORD_OLD }}
+          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
+          APPLE_VENDOR_NUMBER: ${{ secrets.APPLE_VENDOR_NUMBER }}
+          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+          GOOGLE_BUCKET: ${{ secrets.GOOGLE_BUCKET }}
+          GOOGLE_FEE: ${{ secrets.GOOGLE_FEE }}
+          APP_NAMES: ${{ secrets.APP_NAMES }}
+      - name: حفظ الأرشيف المشفّر
+        run: |
+          [ -f out/ledger.enc ] || exit 0
+          d=$(mktemp -d); cp out/ledger.enc "$d/"; cd "$d"
+          git init -q -b data; git add ledger.enc
+          git -c user.name=app-stats -c user.email=app-stats@users.noreply.github.com commit -qm "archive"
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY.git" data
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v5
+      - name: إبقاء الجدولة مفعّلة
+        # GitHub يوقف الجدولة في المستودعات العامة بعد 60 يومًا بلا نشاط
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable" || true
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - name: تنبيه عند تعذر أحد المتجرين
+        run: test ! -f out/failed
