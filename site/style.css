@@ -83,6 +83,7 @@ summary{cursor:pointer;color:var(--ink2);min-height:32px}
 .fly .s i{height:16px;min-width:2px;flex:0 1 auto}
 .fly .s.l i{border-radius:0 4px 4px 0}.fly .s.r i{border-radius:4px 0 0 4px}
 .fly .s .n{font-size:13px}
+.fly.one{grid-template-columns:auto minmax(0,1fr)}.fly.one .c{text-align:start;max-width:150px}
 .facts>div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--line)}
 .facts>div:first-child{border:0}
 .facts dd .muted{font-weight:400;font-size:13px}.facts dt{color:var(--ink2)}.facts dd{font-weight:600;text-align:end}
@@ -97,4 +98,5 @@ footer{font-size:13px;color:var(--ink2);display:grid;gap:4px}
 @media(max-width:820px){.two{grid-template-columns:1fr}}
 @media(max-width:560px){.wrap{padding:16px 12px 40px;gap:14px}.top h1{flex-basis:calc(100% - 90px)}.top .quiet{order:0}.top select{flex:1;min-width:0;order:2}.top .seg{order:2}
 .head{padding:18px 14px}.head .legend{display:grid;font-size:13px}.panel,.box{padding:18px 14px}.fly .c{max-width:92px;font-size:14px}.fly{gap:0 8px}}
+@media(max-width:560px){.head .big{font-size:25px}.top .seg[aria-label="المتجر"]{order:1;flex-basis:100%}.top .seg[aria-label="المتجر"] button{flex:1;padding:0 6px}}
 @media print{.top select,.seg,.quiet{display:none}}

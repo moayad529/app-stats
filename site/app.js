@@ -66,7 +66,7 @@ const n = t => h('span.n', {}, t);
 const DL = 4, RD = 5, UP = 6, PU = 7, REV = 8, UN = 9; // مواضع الأعمدة في الصف
 
 /* ---------- اللوحة ---------- */
-const S = { app: -1, range: 'all', cur: 'SAR', m: 'dl', by: '', all: false };
+const S = { store: 'all', app: -1, range: 'all', cur: 'SAR', m: 'dl', by: '', all: false };
 let D, isDemo;
 function show(data, dm = false) {
   D = data; isDemo = dm; S.app = -1;
@@ -74,9 +74,10 @@ function show(data, dm = false) {
   D.fine = l; D.first = D.rows.reduce((a, r) => r[0] < a ? r[0] : a, '9999');
   const t = Object.values(D.through).sort(); D.max = t.at(-1) || new Date().toISOString().slice(0, 10);
   // المتجران لا يتأخران بنفس المدة: نقف عند آخر يوم متوفر في الاثنين حتى تكون المقارنة عادلة
-  D.end = t.length > 1 && (at(t[1]) - at(t[0])) / 864e5 <= 7 ? t[0] : D.max;
+  D.both = t.length > 1 && (at(t[1]) - at(t[0])) / 864e5 <= 7 ? t[0] : D.max;
   render();
 }
+const has = i => D.status[i ? 'g' : 'a'].s !== 'off' && (S.store === 'all' || +S.store === i);
 const usd = v => S.cur === 'SAR' ? v * D.fx.SAR : v;
 const unit = () => S.cur === 'SAR' ? 'ر.س' : '$';
 const val = (v, m = S.m) => m === 'dl' ? nf.format(v) : nf.format(usd(v));
@@ -88,19 +89,20 @@ function span(off = 0) {
   const k = +S.range, b = plus(D.end, -k * off); return { a: plus(b, 1 - k), b, len: 10 };
 }
 function select(sp) {
-  return D.rows.filter(r => (S.app < 0 || r[1] === S.app) && (!sp || (r[0].length >= sp.len && r[0].slice(0, sp.len) >= sp.a && r[0].slice(0, sp.len) <= sp.b)));
+  return D.rows.filter(r => (S.store === 'all' || r[2] === +S.store) && (S.app < 0 || r[1] === S.app) && (!sp || (r[0].length >= sp.len && r[0].slice(0, sp.len) >= sp.a && r[0].slice(0, sp.len) <= sp.b)));
 }
 const sum = (rows, i) => rows.reduce((a, r) => a + r[i], 0);
 const col = () => S.m === 'dl' ? DL : REV;
 
 function render() {
   tip.hidden = true;
+  D.end = S.store === 'all' ? D.both : D.through[S.store === '0' ? 'a' : 'g'] || D.both;
   const focus = document.activeElement?.dataset?.f, rows = select(span()), sp = span();
-  const set = (k, v) => () => { S[k] = v; if (k !== 'all') S.all = false; render(); };
+  const set = (k, v) => () => { S[k] = v; if (k !== 'all') S.all = false; if (k === 'store') S.by = ''; render(); };
   const seg = (k, opts, name) => h('div.seg', { role: 'group', 'aria-label': name }, opts.map(([v, t]) => h('button', { type: 'button', 'data-f': k + v, ariaPressed: String(S[k] === v), onclick: set(k, v) }, t)));
   const pickr = (k, opts, name) => { const e = h('select', { 'aria-label': name, 'data-f': k, onchange: () => { S[k] = k === 'app' ? +e.value : e.value; S.by = ''; S.all = false; render(); } }, opts.map(([v, t]) => h('option', { value: v }, t))); e.value = S[k]; return e; };
 
-  const prev = span(1), ok = prev && prev.a >= D.fine.slice(0, prev.len) && !D.yearOnly.some(y => y >= +prev.a.slice(0, 4));
+  const prev = span(1), ok = prev && prev.a >= D.fine.slice(0, prev.len) && !(has(0) && D.yearOnly.some(y => y >= +prev.a.slice(0, 4)));
   const before = ok ? select(prev) : null;
   const est = D.est.filter(m => !sp || (m >= sp.a.slice(0, 7) && m <= sp.b.slice(0, 7)));
   const head = (m, title) => {
@@ -111,11 +113,12 @@ function render() {
       h('span.cap', {}, title, dl != null && h('span.muted', {}, dl >= 0 ? 'أعلى ' : 'أقل ', n(Math.abs(dl).toFixed(0) + '%'), ' من الفترة السابقة')),
       h('span.big', {}, n(val(t, m)), m === 'rev' ? h('small', { }, ' ' + unit()) : ''),
       t > 0 && h('span.split', { ariaHidden: 'true' }, a > 0 && A, g > 0 && G),
-      h('span.legend', {}, D.status.a.s !== 'off' && h('span.k.ka', {}, 'App Store ', n(val(a, m))), D.status.g.s !== 'off' && h('span.k.kg', {}, 'Google Play ', n(val(g, m)))));
+      h('span.legend', {}, has(0) && h('span.k.ka', {}, 'App Store ', n(val(a, m))), has(1) && h('span.k.kg', {}, 'Google Play ', n(val(g, m)))));
   };
   const ranges = [['all', 'منذ البداية'], ['12', 'آخر 12 شهرًا'], ['90', 'آخر 90 يومًا'], ['30', 'آخر 30 يومًا'], ['7', 'آخر 7 أيام']];
   root.replaceChildren(h('div.wrap', {},
     h('header.top', {}, h('h1', {}, 'إحصائيات تطبيقاتي'),
+      seg('store', [['all', 'الكل'], ['0', 'App Store'], ['1', 'Google Play']], 'المتجر'),
       D.apps.length > 1 && pickr('app', [[-1, 'كل التطبيقات'], ...D.apps.map((a, i) => [i, a.name])], 'التطبيق'), pickr('range', ranges, 'الفترة'), seg('cur', [['SAR', 'ر.س'], ['USD', '$']], 'العملة'),
       h('button.quiet', { type: 'button', onclick: async () => { await saved.clear(); location.href = location.pathname; } }, 'خروج')),
     isDemo && h('p.note', {}, 'هذه أرقام تجريبية وليست أرقام تطبيقاتك.'),
@@ -127,7 +130,7 @@ function render() {
     h('footer', {},
       h('p', {}, 'آخر تحديث: ', new Intl.DateTimeFormat('ar-u-nu-latn-ca-gregory', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(D.updated)), sp ? `. الفترة المعروضة: من ${label(sp.a)} إلى ${label(sp.b)}.` : D.first !== '9999' ? `. أول بيانات متوفرة: ${label(D.first)}.` : ''),
       h('p', {}, `الأرباح بعد خصم عمولة المتجر، محوّلة بسعر صرف ${D.fx.date}، فقد تختلف قليلًا عن المبلغ المحوّل لحسابك.`),
-      est.length > 0 && D.status.g.s !== 'off' && h('p', {}, `أرباح Google Play لـ ${est.map(label).join('، ')} تقديرية إلى أن يصدر تقرير الأرباح النهائي.`)))) ;
+      est.length > 0 && has(1) && h('p', {}, `أرباح Google Play لـ ${est.map(label).join('، ')} تقديرية إلى أن يصدر تقرير الأرباح النهائي.`)))) ;
   if (focus) root.querySelector(`[data-f="${CSS.escape(focus)}"]`)?.focus();
 }
 
@@ -156,12 +159,12 @@ function chart(rows, sp, seg) {
     if (a) svg.append(bar(x, y0, ya, 'fa', !g)); if (g) svg.append(bar(x, ya - gap, Math.min(y(a + g), ya - gap), 'fg', true));
     if ((pts.length - 1 - j) % every === 0) { const t = s('text', { x: x + w / 2, y: H - 6, 'text-anchor': j === pts.length - 1 && bw < 40 ? 'end' : 'middle' }); if (j === pts.length - 1 && bw < 40) t.setAttribute('x', W); t.textContent = len === 4 ? k : len === 7 ? (k.endsWith('-01') || every > 1 || j === 0 ? `${dM.format(at(k))} ${k.slice(2, 4)}` : dM.format(at(k))) : dShort.format(at(k)); t.setAttribute('direction', 'rtl'); if (t.getAttribute('text-anchor') === 'end') t.setAttribute('text-anchor', 'start'); svg.append(t); }
     const hit = s('rect', { class: 'hit', x: L + bw * j, y: T, width: bw, height: H - T - B });
-    const on = e => { tip.replaceChildren(h('strong', {}, label(k)), h('span', {}, 'App Store: ', n(val(a))), h('span', {}, 'Google Play: ', n(val(g)))); tip.hidden = false; const r = tip.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, e.clientX - r.width / 2)) + 'px'; tip.style.top = Math.max(8, e.clientY - r.height - 16) + 'px'; };
+    const on = e => { tip.replaceChildren(h('strong', {}, label(k)), has(0) ? h('span', {}, 'App Store: ', n(val(a))) : '', has(1) ? h('span', {}, 'Google Play: ', n(val(g))) : ''); tip.hidden = false; const r = tip.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, e.clientX - r.width / 2)) + 'px'; tip.style.top = Math.max(8, e.clientY - r.height - 16) + 'px'; };
     hit.addEventListener('pointermove', on); hit.addEventListener('pointerdown', on); hit.addEventListener('pointerleave', () => { tip.hidden = true; }); svg.append(hit);
   });
   box.append(svg);
   if (hidden) box.append(h('p.muted', {}, `Apple توفر الإجمالي السنوي فقط لـ ${[...new Set(rows.filter(r => r[0].length === 4).map(r => r[0]))].sort().join('، ')}، فتفاصيل شهورها ناقصة هنا. الإجمالي فوق يشملها.`));
-  box.append(h('details', {}, h('summary', {}, 'عرض كجدول'), h('div.scroll', {}, table(['الفترة', 'App Store', 'Google Play', 'المجموع'], [...pts].reverse().map(([k, a, g]) => [label(k), n(val(a)), n(val(g)), n(val(a + g))])))));
+  box.append(h('details', {}, h('summary', {}, 'عرض كجدول'), h('div.scroll', {}, table(['الفترة', has(0) && 'App Store', has(1) && 'Google Play', has(0) && has(1) && 'المجموع'].filter(Boolean), [...pts].reverse().map(([k, a, g]) => [label(k), has(0) && n(val(a)), has(1) && n(val(g)), has(0) && has(1) && n(val(a + g))].filter(Boolean))))));
   return box;
 }
 const table = (hd, body) => h('table', {}, h('thead', {}, h('tr', {}, hd.map(t => h('th', { scope: 'col' }, t)))), h('tbody', {}, body.map(r => h('tr', {}, r.map(c => h('td', {}, c))))));
@@ -173,6 +176,10 @@ function countries(rows) {
   const box = h('section.box', {}, h('div.bar', {}, h('h2', {}, S.m === 'dl' ? 'التحميلات حسب الدولة' : 'الأرباح حسب الدولة'), h('span.muted', {}, 'عدد الدول: ', n(list.length))));
   if (!list.length) { box.append(h('p.empty', {}, 'ما فيه بيانات في هذه الفترة.')); return box; }
   const side = (v, c, cl) => { const b = h('i.' + cl); b.style.width = `calc((100% - 58px) * ${Math.max(0, v) / max})`; return h('div.s.' + c, {}, n(short(v)), v > 0 ? b : ''); };
+  if (S.store !== 'all') { // متجر واحد: قائمة عادية بدل الجهتين
+    const st = +S.store, cl = st ? 'g' : 'a';
+    box.append(h('div.fly.one', {}, (S.all ? list : list.slice(0, 10)).flatMap(([c, v]) => [h('span.c', {}, cname(D.countries[c])), side(v[st], 'r', cl)])));
+  } else
   // الجهة اليمنى App Store، فشريطها يبدأ من المنتصف ويمتد يمينًا
   box.append(h('div.fly', {}, h('span.legend.hd', {}, h('span.k.ka', {}, 'App Store')), h('span'), h('span.legend.hd.l', {}, h('span.k.kg', {}, 'Google Play')),
     (S.all ? list : list.slice(0, 10)).flatMap(([c, v]) => [side(v[0], 'l', 'a'), h('span.c', {}, cname(D.countries[c])), side(v[1], 'r', 'g')])));
@@ -183,7 +190,7 @@ function countries(rows) {
 function facts(rows) {
   const apps = S.app < 0 ? D.apps : [D.apps[S.app]], g = rows.filter(r => r[2]), out = [];
   const put = (t, v, x) => out.push(h('div', {}, h('dt', {}, t), h('dd', {}, v, x || '')));
-  const hasA = D.status.a.s !== 'off', hasG = D.status.g.s !== 'off';
+  const hasA = has(0), hasG = has(1);
   const pu = sum(rows, PU), rev = sum(rows, REV), dl = sum(rows, DL);
   put('عمليات الشراء', n(nf.format(pu)));
   if (dl > 0) put('الربح لكل تحميل', n((usd(rev) / dl).toFixed(2)), ' ' + unit());
@@ -194,17 +201,18 @@ function facts(rows) {
   put('التحديثات', n(nf.format(sum(rows, UP))));
   if (hasG) { put('إلغاء التثبيت (Google Play)', n(nf.format(sum(g, UN)))); const act = apps.reduce((a, x) => a + (x.act || 0), 0); if (act) put('أجهزة نشطة الآن (أندرويد)', n(nf.format(act))); }
   const ra = apps.filter(a => a.ra), k = ra.reduce((a, x) => a + x.ra[1], 0);
-  if (k) put('تقييم App Store', n((ra.reduce((a, x) => a + x.ra[0] * x.ra[1], 0) / k).toFixed(1) + ' / 5'), h('div.muted', {}, 'من ', n(nf.format(k)), ' تقييم'));
-  if (apps.length === 1 && apps[0].rg) put('تقييم Google Play', n(apps[0].rg.toFixed(1) + ' / 5'));
+  if (hasA && k) put('تقييم App Store', n((ra.reduce((a, x) => a + x.ra[0] * x.ra[1], 0) / k).toFixed(1) + ' / 5'), h('div.muted', {}, 'من ', n(nf.format(k)), ' تقييم'));
+  if (hasG && apps.length === 1 && apps[0].rg) put('تقييم Google Play', n(apps[0].rg.toFixed(1) + ' / 5'));
   return h('section.box', {}, h('h2', {}, 'أرقام أخرى'), h('dl.facts', {}, out));
 }
 
 function appsTable(rows) {
   const t = D.apps.map((a, i) => { const r = rows.filter(r => r[1] === i); return { a, i, dA: sum(r.filter(x => !x[2]), DL), dG: sum(r.filter(x => x[2]), DL), rev: sum(r, REV), pu: sum(r, PU) }; })
     .sort((x, y) => S.m === 'dl' ? y.dA + y.dG - x.dA - x.dG : y.rev - x.rev);
+  const two = has(0) && has(1), shown = S.store === 'all' ? t : t.filter(x => D.rows.some(r => r[1] === x.i && r[2] === +S.store));
   const star = v => v ? n(v.toFixed(1)) : 'لا يوجد';
-  return h('section.box', {}, h('h2', {}, 'التطبيقات'), h('div.scroll', {}, table(['التطبيق', 'تحميلات App Store', 'تحميلات Google Play', 'المشتريات', `الأرباح (${unit()})`, 'تقييم App Store', 'تقييم Google Play'],
-    t.map(x => [h('button', { type: 'button', onclick: () => { S.app = x.i; S.by = ''; render(); scrollTo(0, 0); } }, x.a.name), n(nf.format(x.dA)), n(nf.format(x.dG)), n(nf.format(x.pu)), n(val(x.rev, 'rev')), star(x.a.ra?.[0]), star(x.a.rg)]))));
+  return h('section.box', {}, h('h2', {}, 'التطبيقات'), h('div.scroll', {}, table(['التطبيق', has(0) && (two ? 'تحميلات App Store' : 'التحميلات'), has(1) && (two ? 'تحميلات Google Play' : 'التحميلات'), 'المشتريات', `الأرباح (${unit()})`, has(0) && (two ? 'تقييم App Store' : 'التقييم'), has(1) && (two ? 'تقييم Google Play' : 'التقييم')].filter(Boolean),
+    shown.map(x => [h('button', { type: 'button', onclick: () => { S.app = x.i; S.by = ''; render(); scrollTo(0, 0); } }, x.a.name), has(0) && n(nf.format(x.dA)), has(1) && n(nf.format(x.dG)), n(nf.format(x.pu)), n(val(x.rev, 'rev')), has(0) && star(x.a.ra?.[0]), has(1) && star(x.a.rg)].filter(Boolean)))));
 }
 let rw = innerWidth; addEventListener('resize', () => { if (D && innerWidth !== rw) { rw = innerWidth; render(); } });
 start();
