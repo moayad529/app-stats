@@ -28,6 +28,7 @@ export function resolveApple(L) {
 
 export function publish(L, { today, fee, names, status, fx }) {
   const apps = [], byKey = {}, cs = [], ci = {}, acc = new Map(), missing = new Set();
+  const inStore = [new Set(), new Set()];
   const app = (key, name) => {
     const nice = names[key.toLowerCase()] || name, k = names[key.toLowerCase()] ? 'n:' + nice : key.toLowerCase();
     if (byKey[k] === undefined) { byKey[k] = apps.length; apps.push({ name: nice || key }); }
@@ -46,7 +47,8 @@ export function publish(L, { today, fee, names, status, fx }) {
 
   // Apple — الأعمدة: تحميل، إعادة تحميل، تحديث، مشتريات، ربح بالدولار، حذف
   const A = L.apple, sku = Object.fromEntries(Object.entries(A.apps).map(([id, a]) => [a.sku, id]));
-  const aApp = id => { const a = A.apps[id] || {}; return app(a.bundle || id, a.name); };
+  const aApp = id => { const a = A.apps[id] || {}; const i = app(a.bundle || id, a.name); inStore[0].add(i); return i; };
+  const gApp = pkg => { const i = app(pkg); inStore[1].add(i); return i; };
   const { out, yearOnly } = resolveApple(A);
   for (const [p, rows] of out) {
     if (p.length === 10) seen('a', p);
@@ -66,13 +68,13 @@ export function publish(L, { today, fee, names, status, fx }) {
     else {
       const sales = f.type === 'sales/'; if (sales && paid.has(f.month)) continue;
       for (const [d, pkg, c, cur, n, v] of f.data) {
-        const i = app(pkg || 'أخرى'), p = d || f.month; if (sales) est.add(f.month);
+        const i = gApp(pkg || 'أخرى'), p = d || f.month; if (sales) est.add(f.month);
         add(p, i, 1, c, 3, n); add(p, i, 1, c, 4, usd(v, cur) * (sales ? 1 - fee : 1));
       }
     }
   }
   for (const [k, { country: byC, overview: ov }] of Object.entries(inst)) {
-    const pkg = k.split('|')[0], i = app(pkg), sum = {};
+    const pkg = k.split('|')[0], i = gApp(pkg), sum = {};
     for (const [d, c, n, un, up] of byC?.data || []) {
       add(d, i, 1, c, 0, n); add(d, i, 1, c, 5, un); add(d, i, 1, c, 2, up);
       const s = sum[d] ||= [0, 0, 0]; s[0] += n; s[1] += un; s[2] += up; seen('g', d);
@@ -83,10 +85,21 @@ export function publish(L, { today, fee, names, status, fx }) {
       if (act && (!active[pkg] || d > active[pkg][0])) active[pkg] = [d, act];
     }
   }
-  for (const [p, [, v]] of Object.entries(active)) { const a = apps[app(p)]; a.act = (a.act || 0) + v; }
-  for (const [p, [, v]] of Object.entries(rate)) apps[app(p)].rg = v;
+  for (const [p, [, v]] of Object.entries(active)) { const a = apps[gApp(p)]; a.act = (a.act || 0) + v; }
+  for (const [p, [, v]] of Object.entries(rate)) apps[gApp(p)].rg = v;
 
-  const rows = [...acc].map(([k, v]) => { const [p, a, s, c] = k.split('|'); return [p, +a, +s, +c, ...v.map(x => +x.toFixed(4))]; }).sort((x, y) => x[0] < y[0] ? -1 : 1);
-  return { v: 1, updated: new Date().toISOString(), apps, countries: cs, rows, yearOnly, est: [...est].sort(), through, status,
+  // نفس الاسم بمعرّفين مختلفين: ندمجهما فقط إذا كان واحد في Apple وواحد في Google
+  const norm = t => t.normalize('NFKC').replace(/[\p{M}\p{Cf}\u0640]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const byName = {}, to = apps.map((_, i) => i);
+  apps.forEach((a, i) => (byName[norm(a.name)] ||= []).push(i));
+  for (const g of Object.values(byName)) if (g.length === 2) {
+    const a = g.find(i => inStore[0].has(i) && !inStore[1].has(i)), b = g.find(i => inStore[1].has(i) && !inStore[0].has(i));
+    if (a !== undefined && b !== undefined) { apps[a] = { ...apps[b], ...apps[a] }; to[b] = a; }
+  }
+  const keep = apps.map((_, i) => i).filter(i => to[i] === i), at = i => keep.indexOf(to[i]);
+  const merged = keep.map(i => apps[i]);
+
+  const rows = [...acc].map(([k, v]) => { const [p, a, s, c] = k.split('|'); return [p, at(+a), +s, +c, ...v.map(x => +x.toFixed(4))]; }).sort((x, y) => x[0] < y[0] ? -1 : 1);
+  return { v: 1, updated: new Date().toISOString(), apps: merged, countries: cs, rows, yearOnly, est: [...est].sort(), through, status,
     fx: { SAR: fx.rates.sar, date: fx.date }, missing: [...missing] };
 }

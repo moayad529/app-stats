@@ -65,6 +65,16 @@ assert.equal(tot(d, 0, 4, '2026-01'), 220, 'الأيام الكاملة أدق �
 assert.equal(tot(d, 0, 8, '2025'), 200); assert.equal(tot(d, 0, 7, '2025'), 100);
 assert.equal(tot(d, 1, 4), 13, 'تحميلات بلا دولة محسوبة'); assert.equal(tot(d, 1, 8, '2026-11'), 850, 'الأرباح النهائية تلغي التقديرية'); assert.equal(tot(d, 1, 8, '2026-12'), 8.5); assert.deepEqual(d.est, ['2026-12']);
 assert.equal(d.apps[0].act, 75); assert(!/secret@x|حروف|huroof|pubsite/.test(R.o), 'السجل لا يكشف بيانات');
+{ // دمج بالاسم: نفس الاسم يندمج، والاسم القريب لا يندمج، وتطبيقان في المتجر نفسه لا يندمجان
+  const { publish } = await import('../scripts/publish.mjs');
+  const inst = (pkg, n) => [`stats/installs/installs_${pkg}_202611_country.csv`, { gen: '1', data: [['2026-11-01', 'SA', n, 0, 0, 0]] }];
+  const L = { apple: { day: { '2026-11-01': [['1', '', 'd', 'SA', '', 10, 0], ['2', '', 'd', 'SA', '', 20, 0]] }, month: {}, year: {}, apps: { 1: { name: 'سباقكم', bundle: 'a.one', rating: [4.6, 9] }, 2: { name: 'سباقكم المختلف', bundle: 'a.two' } } },
+    google: { files: Object.fromEntries([inst('g.one', 5), inst('g.three', 7)]) } };
+  const p = publish(L, { today: '2026-12-24', fee: .15, names: { 'g.one': 'سباقكم ', 'g.three': 'سباقكم التنافسي' }, status: {}, fx: { rates: { sar: 3.75 } } });
+  assert.deepEqual(p.apps.map(a => a.name.trim()).sort(), ['سباقكم', 'سباقكم التنافسي', 'سباقكم المختلف'].sort());
+  const i = p.apps.findIndex(a => a.ra); assert.deepEqual(p.rows.filter(r => r[1] === i).map(r => [r[2], r[4]]).sort(), [[0, 10], [1, 5]]);
+  assert.equal(p.rows.reduce((a, r) => a + r[4], 0), 42);
+}
 const next = () => copyFileSync(join(dir, 'out/ledger.enc'), join(dir, 'ledger.enc'));
 next(); hits = 0; R = await run(); assert(hits < 25, 'لا يعيد جلب القديم: ' + hits); assert.deepEqual((await read()).rows, d.rows);
 next(); R = await run({ DASHBOARD_PASSWORD: 'another-password-9' }); assert.equal(R.code, 1); assert.match(R.o, /DASHBOARD_PASSWORD_OLD/);
